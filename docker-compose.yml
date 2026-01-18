@@ -1,0 +1,321 @@
+
+services:
+  # Databases
+  postgres-user:
+    image: postgres:15-alpine
+    container_name: postgres-user
+    environment:
+      POSTGRES_DB: userdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-user-data:/var/lib/postgresql/data
+    networks:
+      - uber-network
+
+  postgres-driver:
+    image: postgres:15-alpine
+    container_name: postgres-driver
+    environment:
+      POSTGRES_DB: driverdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-driver-data:/var/lib/postgresql/data
+    networks:
+      - uber-network
+
+  postgres-ride:
+    image: postgres:15-alpine
+    container_name: postgres-ride
+    environment:
+      POSTGRES_DB: ridedb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres-ride-data:/var/lib/postgresql/data
+    networks:
+      - uber-network
+
+  postgres-payment:
+    image: postgres:15-alpine
+    container_name: postgres-payment
+    environment:
+      POSTGRES_DB: paymentdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres-payment-data:/var/lib/postgresql/data
+    networks:
+      - uber-network
+
+  postgres-rating:
+    image: postgres:15-alpine
+    container_name: postgres-rating
+    environment:
+      POSTGRES_DB: ratingdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5436:5432"
+    volumes:
+      - postgres-rating-data:/var/lib/postgresql/data
+    networks:
+      - uber-network
+
+  mongodb-location:
+    image: mongo:7
+    container_name: mongodb-location
+    environment:
+      MONGO_INITDB_DATABASE: locationdb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb-location-data:/data/db
+    networks:
+      - uber-network
+
+  mongodb-notification:
+    image: mongo:7
+    container_name: mongodb-notification
+    environment:
+      MONGO_INITDB_DATABASE: notificationdb
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongodb-notification-data:/data/db
+    networks:
+      - uber-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - uber-network
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - uber-network
+
+  # Microservices
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      USER_SERVICE_URL: http://user-service:3001
+      DRIVER_SERVICE_URL: http://driver-service:3002
+      RIDE_SERVICE_URL: http://ride-service:3003
+      LOCATION_SERVICE_URL: http://location-service:3004
+      PAYMENT_SERVICE_URL: http://payment-service:3005
+      NOTIFICATION_SERVICE_URL: http://notification-service:3006
+      RATING_SERVICE_URL: http://rating-service:3007
+      JWT_SECRET: your-super-secret-jwt-key-change-in-production
+    depends_on:
+      - user-service
+      - driver-service
+      - ride-service
+      - location-service
+      - payment-service
+      - notification-service
+      - rating-service
+    networks:
+      - uber-network
+
+  user-service:
+    build:
+      context: ./services/user-service
+      dockerfile: Dockerfile
+    container_name: user-service
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
+      DB_HOST: postgres-user
+      DB_PORT: 5432
+      DB_NAME: userdb
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      JWT_SECRET: your-super-secret-jwt-key-change-in-production
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - postgres-user
+      - redis
+      - rabbitmq
+    networks:
+      - uber-network
+
+  driver-service:
+    build:
+      context: ./services/driver-service
+      dockerfile: Dockerfile
+    container_name: driver-service
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: 3002
+      DB_HOST: postgres-driver
+      DB_PORT: 5432
+      DB_NAME: driverdb
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      USER_SERVICE_URL: http://user-service:3001
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - postgres-driver
+      - user-service
+      - rabbitmq
+    networks:
+      - uber-network
+
+  ride-service:
+    build:
+      context: ./services/ride-service
+      dockerfile: Dockerfile
+    container_name: ride-service
+    ports:
+      - "3003:3003"
+    environment:
+      PORT: 3003
+      DB_HOST: postgres-ride
+      DB_PORT: 5432
+      DB_NAME: ridedb
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      USER_SERVICE_URL: http://user-service:3001
+      DRIVER_SERVICE_URL: http://driver-service:3002
+      LOCATION_SERVICE_URL: http://location-service:3004
+      NOTIFICATION_SERVICE_URL: http://notification-service:3006
+      PAYMENT_SERVICE_URL: http://payment-service:3005
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - postgres-ride
+      - user-service
+      - driver-service
+      - location-service
+      - notification-service
+      - payment-service
+      - rabbitmq
+    networks:
+      - uber-network
+
+  location-service:
+    build:
+      context: ./services/location-service
+      dockerfile: Dockerfile
+    container_name: location-service
+    ports:
+      - "3004:3004"
+    environment:
+      PORT: 3004
+      MONGODB_URL: mongodb://mongodb-location:27017/locationdb
+      DRIVER_SERVICE_URL: http://driver-service:3002
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - mongodb-location
+      - driver-service
+      - redis
+    networks:
+      - uber-network
+
+  payment-service:
+    build:
+      context: ./services/payment-service
+      dockerfile: Dockerfile
+    container_name: payment-service
+    ports:
+      - "3005:3005"
+    environment:
+      PORT: 3005
+      DB_HOST: postgres-payment
+      DB_PORT: 5432
+      DB_NAME: paymentdb
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - postgres-payment
+      - rabbitmq
+    networks:
+      - uber-network
+
+  notification-service:
+    build:
+      context: ./services/notification-service
+      dockerfile: Dockerfile
+    container_name: notification-service
+    ports:
+      - "3006:3006"
+    environment:
+      PORT: 3006
+      MONGODB_URL: mongodb://mongodb-notification:27017/notificationdb
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - mongodb-notification
+      - rabbitmq
+    networks:
+      - uber-network
+
+  rating-service:
+    build:
+      context: ./services/rating-service
+      dockerfile: Dockerfile
+    container_name: rating-service
+    ports:
+      - "3007:3007"
+    environment:
+      PORT: 3007
+      DB_HOST: postgres-rating
+      DB_PORT: 5432
+      DB_NAME: ratingdb
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - postgres-rating
+      - rabbitmq
+    networks:
+      - uber-network
+
+volumes:
+  postgres-user-data:
+  postgres-driver-data:
+  postgres-ride-data:
+  postgres-payment-data:
+  postgres-rating-data:
+  mongodb-location-data:
+  mongodb-notification-data:
+  redis-data:
+  rabbitmq-data:
+
+networks:
+  uber-network:
+    driver: bridge
+
